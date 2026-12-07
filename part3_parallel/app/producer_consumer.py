@@ -96,16 +96,17 @@ def _producer(tasks, task_queue):
     log.info("производитель: поставлено задач %d", len(tasks))
 
 
-def _store_result(result, results, lock, counter):
+def _store_result(order, result, results, lock, counter):
     """Callback пула процессов: складывает результат под блокировкой.
 
+    :param order: номер задачи, по нему результаты сортируются в конце
     :param result: аугментированный массив
     :param results: общий список результатов
     :param lock: блокировка для доступа к общим данным
     :param counter: словарь счётчиков
     """
     with lock:
-        results.append(result)
+        results.append((order, result))
         counter["done"] += 1
 
 
@@ -141,8 +142,8 @@ def _reader(task_queue, pool, results, lock, counter, options):
         pool.apply_async(
             _augment_many,
             args=(image, seed, options.passes, options.noise),
-            callback=lambda result: _store_result(
-                result, results, lock, counter
+            callback=lambda result, order=seed: _store_result(
+                order, result, results, lock, counter
             ),
         )
 
@@ -196,7 +197,10 @@ def run_parallel(tasks, options):
         counter["read"],
         counter["done"],
     )
-    return results
+
+    # пул завершает задачи в произвольном порядке — восстанавливаем исходный
+    results.sort(key=lambda item: item[0])
+    return [array for _, array in results]
 
 
 def run_sequential(tasks, options):
